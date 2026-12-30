@@ -1,5 +1,7 @@
 # Keel
 
+[![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)](https://github.com/uniqueopensource/Keel/pkgs/container/keel)
+
 <img src="assets/keel-logo.svg" alt="Keel logo" width="112" height="112" />
 
 Your codebase, explained in plain files for humans, AI, and CI.
@@ -43,6 +45,17 @@ After `keel init`, the folder looks like this ([see the full example](examples/p
 > schema checks, not a proof of all code behavior or security. Commands and
 > playbooks are plans for human review, never automatically executed. No
 > account, network, daemon, or agent integration is needed for local inspection.
+
+### Run with Docker
+
+No Node.js needed. From your project folder:
+
+```sh
+docker run --rm -v "${PWD}:/workspace" ghcr.io/uniqueopensource/keel:0.1.0 init
+docker run --rm -v "${PWD}:/workspace" ghcr.io/uniqueopensource/keel:0.1.0 doctor
+```
+
+The command is the same in Bash, zsh and PowerShell. The container runs as user 1000, so on Linux that user needs write access to the folder.
 
 ### Use it in your terminal
 

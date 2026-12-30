@@ -10,6 +10,35 @@ evals, workspace links, and policies.
 
 People and tools can read its plain files. Keel verifies supported metadata against the local project.
 
+If Keel helps your team or your coding agent understand a codebase, please [star the repository](https://github.com/uniqueopensource/Keel) so others can find it. Questions and ideas are welcome in [issues](https://github.com/uniqueopensource/Keel/issues), and [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and test.
+
+### Quick start
+
+```bash
+npm install -g @uniqueoss/keel
+cd your-project
+keel init      # writes .keel/ with starter records
+keel doctor    # checks the records against the project
+keel verify --json
+```
+
+After `keel init`, the folder looks like this ([see the full example](examples/python-cli/.keel)):
+
+```text
+.keel/
+  AGENTS.md           instructions for coding agents
+  architecture.yaml   components and how they connect
+  run.yaml            recorded build, test and run commands
+  conventions.yaml    code style and naming rules
+  ownership.yaml      who owns which paths
+  gotchas.yaml        known traps
+  decisions/          architecture decision records
+  memory/             append-only session notes and checkpoints
+  playbooks/          step-by-step plans for common changes
+  policies/           review-only policy checks
+  evals/              reported evaluation records
+```
+
 > **Tested local release.** Verification means specific observed file, manifest and
 > schema checks, not a proof of all code behavior or security. Commands and
 > playbooks are plans for human review, never automatically executed. No

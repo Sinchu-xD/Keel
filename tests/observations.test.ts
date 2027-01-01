@@ -157,6 +157,24 @@ test('reads JavaScript with divisions, regular expressions, templates and JSX, a
  assert.equal(arch.source_coverage.inspected,8);assert.equal(arch.source_coverage.skipped,1);
 });
 
+test('route files with brackets or a dollar are recorded with their imports, and a name it cannot record is counted as skipped',async()=>{
+ const r=await root();
+ await writeFile(join(r,'package.json'),JSON.stringify({dependencies:{next:'15.0.0'}}));
+ for(const [path,text] of [
+  ['app/users/[id]/page.tsx',`import { load } from './load';\nexport default function Page(){ return load(); }\n`],
+  ['app/users/[id]/load.ts',`export const load = () => 1;\n`],
+  ['app/[...all]/route.ts',`export const GET = () => new Response(null);\n`],
+  ['app/routes/$slug.tsx',`export default function Slug(){ return null; }\n`],
+  ['app/percent%name.ts',`export const dropped = 1;\n`],
+ ]){await mkdir(join(r,path,'..'),{recursive:true});await writeFile(join(r,path),text);}
+ await run(r,'init');const arch=await readData(r,'.keel/architecture.yaml') as any;
+ assert.deepEqual(arch.modules.map((m:any)=>m.path),['app/[...all]/route.ts','app/routes/$slug.tsx','app/users/[id]/load.ts','app/users/[id]/page.tsx']);
+ assert.deepEqual(arch.relationships,[{from:'app/users/[id]/page.tsx',to:'app/users/[id]/load.ts',kind:'local-import',generated:true}]);
+ assert.equal(arch.source_coverage.inspected,4);
+ assert.equal(arch.source_coverage.skipped,1);
+ assert.equal((await run(r,'verify')).ok,true);
+});
+
 test('legacy manifests lint and update in place with new optional fields',async()=>{
  const r=await root();await writeFile(join(r,'main.py'),'pass\n');await run(r,'init');const a=await readData(r,'.keel/architecture.yaml') as any,rr=await readData(r,'.keel/run.yaml') as any;
  for(const k of ['relationships','source_coverage']){delete a[k];delete a.generation.snapshot[k];}delete rr.env_observations;delete rr.generation.snapshot.env_observations;

@@ -66,8 +66,9 @@ function cleanString(value: unknown, max=240): string | undefined {
   return value;
 }
 function cleanPath(path: string): boolean {
+  // `[id]`, `[...all]` and `$slug` are Next.js' and Remix' names for a route with a parameter.
   if(path.length===0||path.length>400||path.includes("\\")
-     ||!/^[- ._@()+\p{L}\p{N}/]+$/u.test(path)||isSecretLike(path)) return false;
+     ||!/^[- ._@()+[\]$\p{L}\p{N}/]+$/u.test(path)||isSecretLike(path)) return false;
   return !path.startsWith("/") && path.split("/").every(p=>p!==""&&p!=="."&&p!==".."&&!p.startsWith("."));
 }
 function safeVersion(constraint:unknown):constraint is string {return typeof constraint==='string' && constraint.length<=64 && /\d/.test(constraint) && /^[v0-9.xX*^~<>=!|,+ -]+$/.test(constraint) && !/\d{5,}/.test(constraint);}
@@ -124,6 +125,9 @@ async function observation(root:string) {
   // Safe lister provides root-relative paths. Bound and do not echo arbitrary path names.
   if(!Array.isArray(all)||all.length>MAX_FILES) throw new Error("File inventory exceeds the supported bound");
   const files=sorted(all.filter(p=>typeof p==="string" && cleanPath(p)&&!isIgnoredPath(p)));
+  // A source file whose name cannot be recorded still counts in the coverage, so nothing is
+  // dropped without a number that says so.
+  const leftOutByName=all.filter((p):p is string=>typeof p==="string"&&!cleanPath(p)&&!!language(p)&&!isIgnoredPath(p)).length;
   const set=new Set(files);
   const sources=files.filter(p=>language(p));
   const modules:Module[]=sources.map(path=>({path,language:language(path)!,entry_point:isEntry(path),generated:true}));
@@ -268,7 +272,7 @@ async function observation(root:string) {
     if(!commands.run&&set.has("main.go"))commands.run=buildCommand(["go","run","."],"conventional root entry point");
   }
   dependencies.sort((a,b)=>a.ecosystem===b.ecosystem?(a.name.localeCompare(b.name)||String(a.constraint??"").localeCompare(String(b.constraint??""))):a.ecosystem.localeCompare(b.ecosystem));
-  const metadata=await observeLocalMetadata(root,modules,goModule,files);
+  const metadata=await observeLocalMetadata(root,modules,goModule,files,leftOutByName);
   const project={languages:sorted(languages),frameworks:sorted(frameworks)};
   const snapshot = {project, modules, dependencies, commands, metadata, manifests:sorted(manifests), nodeScriptNames:sorted(nodeScriptNames), manager:manager??null};
   // This is a metadata fingerprint, not a source-content or security hash.

@@ -292,12 +292,12 @@ function resolveGo(imports:string[],moduleName:string|null,files:Set<string>):st
   // Package imports identify directories. Keep graph endpoints in the file inventory.
   return [...files].filter(v=>v.endsWith('.go')&&!v.endsWith('_test.go')&&directories.has(posix.dirname(v)));
 }
-export async function observeLocalMetadata(root:string,modules:LocalModule[],goModule:string|null,inventory:string[]){
+export async function observeLocalMetadata(root:string,modules:LocalModule[],goModule:string|null,inventory:string[],leftOutByName=0){
   const edges:LocalEdge[]=[],environment:EnvironmentReference[]=[];
   const fileByLanguage=(language:string)=>new Set(modules.filter(m=>m.language===language&&!sensitivePath(m.path)).map(m=>m.path));
   const jsFiles=new Set([...fileByLanguage('JavaScript'),...fileByLanguage('TypeScript')]);
   const pythonFiles=fileByLanguage('Python'),goFiles=fileByLanguage('Go');
-  let inspected=0,skipped=0,totalBytes=0,attempted=0;
+  let inspected=0,skipped=leftOutByName,totalBytes=0,attempted=0;
   const aliases=tsconfigAliases(new Set(inventory),async path=>{
     try{
       const text=await readText(root,path),bytes=Buffer.byteLength(text);

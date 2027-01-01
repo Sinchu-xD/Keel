@@ -4,7 +4,7 @@ import { lstat } from "node:fs/promises";
 import { readData, writeData, readText, writeText, safePath, listFiles } from "./safeio.ts";
 import { memorySnapshot } from "./memory.ts";
 import { observeLocalMetadata } from "./observations.ts";
-import { pyprojectRequirements } from "./pyproject.ts";
+import { pyprojectRequirements, requirement } from "./pyproject.ts";
 
 type Obj = Record<string, unknown>;
 type Issue = {code: string; file: string; message: string};
@@ -240,9 +240,12 @@ async function observation(root:string) {
         const requirements=await readText(root,"requirements.txt");
         if(requirements.length>256*1024)throw new Error("manifest too long");
         // Only literal PEP 508-style names and simple version declarations, never direct URL/include/options/value records.
+        // A requirement may carry extras, a marker or a local version, and a hashed one is continued over lines.
         for(const raw of requirements.split(/\r?\n/)){
-          const m=/^\s*([A-Za-z0-9][A-Za-z0-9._-]{0,100})(?:\s*((?:[<>=!~]+)[0-9.*xXv, <>=!~+-]+))?\s*(?:#.*)?$/.exec(raw);
-          if(m)pushPython(m[1],m[2]?.trim());
+          const line=raw.replace(/(?:^|\s)#.*$/,"").trim().replace(/\\$/,"").trim();
+          if(!line||line.startsWith("-"))continue;
+          const found=requirement(line);
+          if(found)pushPython(found.name,found.constraint);
         }
       }catch(_){diagnostics.push(err("manifest-unreadable","requirements.txt","Manifest could not be inspected; Python dependency observations are incomplete."));}
     }

@@ -87,6 +87,68 @@ test('Python fixture observes supported framework names and starts no process',a
  assert.equal((await core(root,'verify')).ok,true);
 });
 
+const pythonDependencies=async(toml:string)=>{
+ const root=await fixture(); await writeFile(join(root,'pyproject.toml'),toml);
+ const init=await core(root,'init');assert.equal(init.ok,true);
+ const text=await readFile(join(root,'.keel/architecture.yaml'),'utf8'),arch=JSON.parse(text) as R;
+ assert.equal((await core(root,'verify')).ok,true);
+ return {text,warnings:init.warnings,frameworks:arch.project.frameworks,found:arch.dependencies.map((d:R)=>`${d.ecosystem} ${d.name} ${d.constraint??'-'}`)};
+};
+
+test('pyproject.toml dependencies are read from the project list, its extras and the dependency groups',async()=>{
+ const {found,frameworks,text,warnings}=await pythonDependencies(`[project]
+name = "fixture"
+description = """
+dependencies = ["in-a-text"]
+"""
+dependencies = [
+  "httpx[http2, socks]>=0.27,<1",  # "in-a-comment>=1"
+  'Flask ~= 3.0 ; python_version < "3.13"',
+  "uvicorn (>=0.30)", "anyio; python_version >= \\"3.9\\"",
+  "private @ https://user:hunter2@example.invalid/private-1.0.whl", "private-git@git+ssh://example.invalid/x.git",
+  "./vendor/local", "file:///srv/local", "zope.interface==7.*"
+]
+[project.optional-dependencies]
+cli = ["rich>=13"]
+"with space" = ['typer']
+[[tool.other.dependencies]]
+dependencies = ["of-another-tool"]
+[dependency-groups]
+test = ["coverage>=7", {include-group = "lint"}, "rich>=13"]
+lint = [ ]
+`);
+ assert.deepEqual(found,['python anyio -','python coverage >=7','python Flask ~= 3.0','python httpx >=0.27,<1','python private -','python private-git -','python rich >=13','python typer -','python uvicorn >=0.30','python zope.interface ==7.*']);
+ assert.deepEqual(frameworks,['Flask']);
+ assert.equal(warnings,undefined);
+ assert.doesNotMatch(text,/hunter2|example\.invalid|vendor|in-a-|another-tool/);
+});
+
+test('pyproject.toml dependencies are read from dotted keys and inline tables',async()=>{
+ const {found,warnings}=await pythonDependencies(`project.name = "fixture"
+project.dependencies = ["attrs"]
+project.optional-dependencies = { cli = ["click>=8"], "web" = ["jinja2"] }
+dependency-groups.dev = ["mypy"]
+project.version = 1.0
+released = 2026-12-31T10:00:00+01:00
+`);
+ assert.deepEqual(found,['python attrs -','python click >=8','python jinja2 -','python mypy -']);
+ assert.equal(warnings,undefined);
+});
+
+test('pyproject.toml of another tool keeps its known names, and a malformed one warns and keeps what was read',async()=>{
+ const spaces=await pythonDependencies(`[project]\ndependencies = ["attrs${' '.repeat(200000)}x", "httpx"]\n`);
+ assert.deepEqual(spaces.found,['python httpx -']);
+ const poetry=await pythonDependencies('[tool.poetry.dependencies]\npython = "^3.12"\nfastapi = "^0.115"\nhttpx = "*"\n[tool.poetry.group.dev.dependencies]\npytest = "^8"\n');
+ assert.deepEqual(poetry.found,['python fastapi -','python pytest -']);
+ assert.deepEqual(poetry.frameworks,['FastAPI']);
+ assert.equal(poetry.warnings,undefined);
+ for(const end of ['["rich", ','["rich"\nname = 1','"rich','[1, 2','['.repeat(5000)]){
+  const broken=await pythonDependencies(`[project]\ndependencies = ["httpx>=1"]\n[dependency-groups]\ndev = ${end}`);
+  assert.ok(broken.found.includes('python httpx >=1'),end.slice(0,20));
+  assert.deepEqual(broken.warnings.map((w:R)=>[w.code,w.file]),[['manifest-incomplete','pyproject.toml']]);
+ }
+});
+
 test('Go fixture detects declared module dependency and plans build without execution',async()=>{
  const root=await fixture(); await writeFile(join(root,'main.go'),'package main\nfunc main(){}\n');
  await writeFile(join(root,'go.mod'),'module example.invalid/sample\ngo 1.22\nrequire (\n github.com/example/widget v1.2.3\n)\n');

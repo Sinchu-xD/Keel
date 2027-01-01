@@ -4,6 +4,7 @@ import { lstat } from "node:fs/promises";
 import { readData, writeData, readText, writeText, safePath, listFiles } from "./safeio.ts";
 import { memorySnapshot } from "./memory.ts";
 import { observeLocalMetadata } from "./observations.ts";
+import { pyprojectRequirements } from "./pyproject.ts";
 
 type Obj = Record<string, unknown>;
 type Issue = {code: string; file: string; message: string};
@@ -200,23 +201,31 @@ async function observation(root:string) {
     }catch(_){diagnostics.push(err("manifest-invalid","package.json","Manifest is not readable supported JSON object; run plans unavailable."));}
   }
 
+  const pythonFrameworks=new Map([["fastapi","FastAPI"],["flask","Flask"],["django","Django"]]);
+  const pushPython=(name:string,constraint?:string)=>{
+    pushDep(name,"python",constraint);
+    const framework=pythonFrameworks.get(name.toLowerCase());
+    if(framework)frameworks.push(framework);
+  };
   const pyManifests=["pyproject.toml","requirements.txt","setup.py","setup.cfg","pytest.ini"].filter(p=>set.has(p));
   if(pyManifests.length){
     languages.add("Python");
     manifests.push(...pyManifests);
-    // pyproject contents are used solely for conventional section/key and known framework names.
+    // pyproject contents are used solely for the declared dependencies, conventional section/key and known framework names.
     if(set.has("pyproject.toml")){
       try {
         const toml=await readText(root,"pyproject.toml");
         if(toml.length>256*1024) throw new Error("manifest too long");
-        const known=["fastapi","flask","django","pytest","numpy","pandas"];
+        const declared=pyprojectRequirements(toml);
+        for(const {name,constraint} of declared.requirements)pushPython(name,constraint);
+        if(!declared.complete)warnings.push(err("manifest-incomplete","pyproject.toml","Manifest could not be read to its end; Python dependency observations may be incomplete."));
+        // Other tools, such as Poetry, keep their dependencies in tables of their own: only known names are looked for there.
+        const read=new Set(declared.requirements.map(d=>d.name.toLowerCase()));
+        const known=["fastapi","flask","django","pytest","numpy","pandas"].filter(name=>!read.has(name));
         for(const name of known){
           // Match conservative dependency tokens, not arbitrary URL/value text.
           if(new RegExp(`(?:^|[\\s,\\[\\"'])${name}(?:[\\s,\\]'\\"<=>~!;]|$)`,"im").test(toml)){
-            pushDep(name,"python");
-            if(name==="fastapi")frameworks.push("FastAPI");
-            if(name==="flask")frameworks.push("Flask");
-            if(name==="django")frameworks.push("Django");
+            pushPython(name);
           }
         }
         if(!commands.test && /(?:^|\n)\s*\[tool\.pytest(?:\.ini_options)?\]/.test(toml))commands.test=buildCommand(["python","-m","pytest"],"pyproject.toml pytest section");
@@ -229,7 +238,7 @@ async function observation(root:string) {
         // Only literal PEP 508-style names and simple version declarations, never direct URL/include/options/value records.
         for(const raw of requirements.split(/\r?\n/)){
           const m=/^\s*([A-Za-z0-9][A-Za-z0-9._-]{0,100})(?:\s*((?:[<>=!~]+)[0-9.*xXv, <>=!~+-]+))?\s*(?:#.*)?$/.exec(raw);
-          if(m){pushDep(m[1],"python",m[2]?.trim()); const normalized=m[1].toLowerCase();if(normalized==='fastapi')frameworks.push('FastAPI');if(normalized==='flask')frameworks.push('Flask');if(normalized==='django')frameworks.push('Django');}
+          if(m)pushPython(m[1],m[2]?.trim());
         }
       }catch(_){diagnostics.push(err("manifest-unreadable","requirements.txt","Manifest could not be inspected; Python dependency observations are incomplete."));}
     }

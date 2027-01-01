@@ -95,6 +95,32 @@ const pythonDependencies=async(toml:string)=>{
  return {text,warnings:init.warnings,frameworks:arch.project.frameworks,found:arch.dependencies.map((d:R)=>`${d.ecosystem} ${d.name} ${d.constraint??'-'}`)};
 };
 
+test('requirements.txt lines with extras, a local version, a marker or hashes are dependencies, and URLs, paths and options are not',async()=>{
+ const root=await fixture(); await writeFile(join(root,'main.py'),'print(1)\n');
+ await writeFile(join(root,'requirements.txt'),[
+  'fastapi[standard]==0.115.0',
+  'python-dateutil==2.9.0.post0',
+  'torch==2.4.0+cu121',
+  'tomli==2.0.1; python_version < "3.11"',
+  'numpy==2.1.0 \\',
+  '    --hash=sha256:0000000000000000000000000000000000000000000000000000000000000000',
+  '',
+  '# a comment that names django',
+  '-r other.txt',
+  '-e .',
+  './local-package',
+  'https://example.invalid/pkg-1.0.whl',
+ ].join('\n'));
+ assert.equal((await core(root,'init')).ok,true);
+ const arch=await readData(root,'.keel/architecture.yaml') as R;
+ assert.deepEqual(arch.dependencies.map((d:R)=>`${d.name} ${d.constraint??'-'}`),[
+  // A local or post version (`2.4.0+cu121`, `2.9.0.post0`) names its package; its constraint is not kept.
+  'fastapi ==0.115.0','numpy ==2.1.0','python-dateutil -','tomli ==2.0.1','torch -',
+ ]);
+ assert.deepEqual(arch.project.frameworks,['FastAPI']);
+ assert.equal((await core(root,'verify')).ok,true);
+});
+
 test('pyproject.toml dependencies are read from the project list, its extras and the dependency groups',async()=>{
  const {found,frameworks,text,warnings}=await pythonDependencies(`[project]
 name = "fixture"

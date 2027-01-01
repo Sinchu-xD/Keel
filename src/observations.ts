@@ -2,6 +2,7 @@
 import { lstat } from 'node:fs/promises';
 import { posix } from 'node:path';
 import { readText, safePath } from './safeio.ts';
+import { tsconfigAliases } from './tsconfig.ts';
 
 type Language = 'Python'|'TypeScript'|'JavaScript'|'Go';
 export type LocalModule = {path:string; language:string};
@@ -118,7 +119,8 @@ function resolveJS(from:string,raw:string,files:Set<string>):string|null {
   const p=normalizedCandidate(from,raw);if(!p)return null;
   const ext=posix.extname(p);
   const candidates=ext?[p]:[p,...['.ts','.tsx','.js','.jsx','.mts','.cts','.mjs','.cjs'].map(e=>p+e),...['.ts','.tsx','.js','.jsx','.mts','.cts','.mjs','.cjs'].map(e=>p+'/index'+e)];
-  const matches=candidates.filter(v=>files.has(v));return matches.length===1?matches[0]:null;
+  // An empty path stands for several possible files.
+  const matches=candidates.filter(v=>files.has(v));return matches.length===1?matches[0]:matches.length?'':null;
 }
 function resolvePython(from:string,imported:string,files:Set<string>):string|null {
   if(!/^\.*[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(imported))return null;
@@ -290,12 +292,28 @@ function resolveGo(imports:string[],moduleName:string|null,files:Set<string>):st
   // Package imports identify directories. Keep graph endpoints in the file inventory.
   return [...files].filter(v=>v.endsWith('.go')&&!v.endsWith('_test.go')&&directories.has(posix.dirname(v)));
 }
-export async function observeLocalMetadata(root:string,modules:LocalModule[],goModule:string|null){
+export async function observeLocalMetadata(root:string,modules:LocalModule[],goModule:string|null,inventory:string[]){
   const edges:LocalEdge[]=[],environment:EnvironmentReference[]=[];
   const fileByLanguage=(language:string)=>new Set(modules.filter(m=>m.language===language&&!sensitivePath(m.path)).map(m=>m.path));
   const jsFiles=new Set([...fileByLanguage('JavaScript'),...fileByLanguage('TypeScript')]);
   const pythonFiles=fileByLanguage('Python'),goFiles=fileByLanguage('Go');
   let inspected=0,skipped=0,totalBytes=0,attempted=0;
+  const aliases=tsconfigAliases(new Set(inventory),async path=>{
+    try{
+      const text=await readText(root,path),bytes=Buffer.byteLength(text);
+      if(bytes>SOURCE_BOUNDS.bytesPerFile||totalBytes+bytes>SOURCE_BOUNDS.totalBytes)return null;
+      totalBytes+=bytes;return text;
+    }catch(_){return null;}
+  });
+  const resolveImport=async(from:string,raw:string)=>{
+    const alias=await aliases(from,raw);
+    if(!alias)return resolveJS(from,raw,jsFiles);
+    for(const target of alias.targets){
+      const found=resolveJS(posix.join(alias.base,'_'),'./'+target,jsFiles);
+      if(found!==null)return found;
+    }
+    return null;
+  };
   for(const m of modules){
     if(sensitivePath(m.path)||attempted>=SOURCE_BOUNDS.files||totalBytes>=SOURCE_BOUNDS.totalBytes||edges.length+environment.length>=SOURCE_BOUNDS.records){skipped++;continue;}
     if(!['JavaScript','TypeScript','Python','Go'].includes(m.language)){skipped++;continue;}
@@ -311,7 +329,7 @@ export async function observeLocalMetadata(root:string,modules:LocalModule[],goM
       const names=envNames(tokens,lang);
       const imports=lang==='Python'?pyImports(tokens):lang==='Go'?goImports(tokens):jsImports(tokens);
       const resolved=lang==='Go'?resolveGo(imports,goModule,goFiles):
-        imports.map(raw=>lang==='Python'?resolvePython(m.path,raw,pythonFiles):resolveJS(m.path,raw,jsFiles));
+        lang==='Python'?imports.map(raw=>resolvePython(m.path,raw,pythonFiles)):await Promise.all(imports.map(raw=>resolveImport(m.path,raw)));
       const targets=[...new Set(resolved.filter((v):v is string=>!!v&&v!==m.path))].sort();
       if(edges.length+environment.length+targets.length+names.length>SOURCE_BOUNDS.records){skipped++;inspected--;continue;}
       for(const to of targets)edges.push({from:m.path,to,kind:'local-import',generated:true});

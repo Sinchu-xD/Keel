@@ -268,7 +268,7 @@ async function observation(root:string) {
     if(!commands.run&&set.has("main.go"))commands.run=buildCommand(["go","run","."],"conventional root entry point");
   }
   dependencies.sort((a,b)=>a.ecosystem===b.ecosystem?(a.name.localeCompare(b.name)||String(a.constraint??"").localeCompare(String(b.constraint??""))):a.ecosystem.localeCompare(b.ecosystem));
-  const metadata=await observeLocalMetadata(root,modules,goModule);
+  const metadata=await observeLocalMetadata(root,modules,goModule,files);
   const project={languages:sorted(languages),frameworks:sorted(frameworks)};
   const snapshot = {project, modules, dependencies, commands, metadata, manifests:sorted(manifests), nodeScriptNames:sorted(nodeScriptNames), manager:manager??null};
   // This is a metadata fingerprint, not a source-content or security hash.

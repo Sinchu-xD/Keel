@@ -45,6 +45,20 @@ existing format-one decision files; when that key is present it must be
 optional in the structural schema so existing documents remain readable;
 changing the observation baseline may require a reviewed metadata update.
 
+## Local TypeScript path aliases
+
+For an import such as `@/components/Button`, Keel reads the nearest
+`tsconfig.json` in the folders above the importing JavaScript or TypeScript
+file. It uses `paths` and `baseUrl` from `compilerOptions`, also when they come
+from a relative `extends` inside the project. Like TypeScript, it takes an exact
+name first, then the pattern with the longest text before its `*`, and tries
+the targets in order. A target becomes a `local-import` relationship when it
+matches exactly one local module file inside the project.
+
+Settings from a package in `extends`, `references`, `rootDirs` and
+`${configDir}` are not followed. Such a setting, or a file that cannot be read,
+gives no relationship and no error.
+
 ## Local Python imports
 
 For `from pkg import a, b as alias`, Keel looks for `pkg`, `pkg.a` and

@@ -24,6 +24,63 @@ test('observes explicit local imports and only environment names, omits strings,
  assert.equal((await run(r,'verify')).ok,true);
 });
 
+async function project(files:Record<string,string>){
+ const r=await root();
+ for(const [path,text] of Object.entries(files)){await mkdir(join(r,path,'..'),{recursive:true});await writeFile(join(r,path),text);}
+ await run(r,'init');const graph=await run(r,'graph');
+ return {r,edges:graph.edges.map((e:any)=>e.from+' > '+e.to)};
+}
+const source='export const one = 1;';
+
+test('resolves the path aliases of the nearest tsconfig.json as TypeScript does',async()=>{
+ const {r,edges}=await project({
+  'tsconfig.json':`{
+   // "paths": {"@/*": ["./wrong/*"]},
+   "compilerOptions": { /* aliases */
+    "paths": {
+     "@/*": ["./src/*", "./generated/*",],
+     "@/deep/*": ["./deep/*"],
+     "~config": ["./config.ts"],
+     "#*.view": ["./src/*"],
+    },
+   },
+  }`,
+  'src/main.tsx':["import { Button } from '@/components/Button';","import '@/made';","import '@/deep/one';","import '~config';","import '@/twin';","import '#card.view';","export * from '@/lib';","const old = require('@/old');","import react from 'react';","import '@/missing';","import './local';"].join('\n'),
+  'src/components/Button.tsx':source,'src/lib/index.ts':source,'src/old.js':source,'src/card.ts':source,'src/local.ts':source,'src/deep/one.ts':source,
+  'deep/one.ts':source,'generated/made.ts':source,'generated/old.js':source,'src/twin.ts':source,'src/twin.js':source,'generated/twin.ts':source,'wrong/made.ts':source,'config.ts':source,'react.ts':source,
+  'packages/a/tsconfig.json':'{"extends":["some-package/tsconfig","../../base"],"compilerOptions":{"paths":{"@/*":["./*"]}}}',
+  'packages/a/src/main.ts':"import '@/src/part';\nimport '@/made';\nimport 'shared/tool';\nimport 'fs';",
+  'packages/a/src/part.ts':source,
+  'base.json':'{"compilerOptions":{"baseUrl":"packages"}}',
+  'packages/src/part.ts':source,'packages/shared/tool.ts':source,'packages/fs.ts':source,
+  'packages/b/tsconfig.json':'{"extends":"../../base.json"}',
+  'packages/b/main.ts':"import 'shared/tool';\nimport '@/made';",
+ });
+ assert.deepEqual(edges,[
+  'packages/a/src/main.ts > packages/shared/tool.ts','packages/a/src/main.ts > packages/src/part.ts',
+  'packages/b/main.ts > packages/shared/tool.ts',
+  'src/main.tsx > config.ts','src/main.tsx > deep/one.ts','src/main.tsx > generated/made.ts','src/main.tsx > src/card.ts',
+  'src/main.tsx > src/components/Button.tsx','src/main.tsx > src/lib/index.ts','src/main.tsx > src/local.ts','src/main.tsx > src/old.js',
+ ]);
+ assert.equal((await run(r,'verify')).ok,true);
+});
+
+test('unsupported tsconfig.json settings and targets outside the project give no relationship and no error',async()=>{
+ const main="import '@/part';\nimport './near';";
+ const configs=[
+  '','{','[]','null','"text"','{"compilerOptions":null}','{"compilerOptions":{"paths":[]}}','{"compilerOptions":{"paths":{"@/*":"./*"}}}',
+  '{"compilerOptions":{"paths":{"@/*":[null,7,{},"./*"]}}}','{"compilerOptions":{"paths":{"@/*/*":["./*"]}}}','{"compilerOptions":{"paths":{"@/*":["./*/*"]}}}',
+  '{"compilerOptions":{"paths":{"@/*":["../../*","/*","https://example.invalid/*"]}}}','{"compilerOptions":{"paths":{"@/*":["${configDir}/src/*","./*"]}}}','{"compilerOptions":{"baseUrl":"/","paths":{"@/*":["c0/*"]}}}',
+  '{"compilerOptions":{"baseUrl":"../..","paths":{"@/*":["c0/*"]}}}','{"compilerOptions":{"baseUrl":7,"paths":{"@/*":["./*"]}}}',
+  '{"extends":"./tsconfig.json"}','{"extends":"../../outside.json"}','{"extends":"some-package"}','{"extends":7}','{"compilerOptions":{"paths":{"@/*":["./*"]}}}'+' '.repeat(140*1024),
+ ];
+ const files:Record<string,string>={'tsconfig.json':'{"compilerOptions":{"paths":{"@/*":["./c0/*"]}}}'};
+ configs.forEach((config,i)=>Object.assign(files,{[`c${i}/tsconfig.json`]:config,[`c${i}/main.ts`]:main,[`c${i}/near.ts`]:source,[`c${i}/part.ts`]:source}));
+ const {r,edges}=await project(files);
+ assert.deepEqual(edges,configs.map((_,i)=>`c${i}/main.ts > c${i}/near.ts`).sort());
+ const result=await run(r,'verify');assert.equal(result.ok,true);assert.deepEqual(result.issues,[]);
+});
+
 test('Python and Go simple local imports and literal environment names; no default values',async()=>{
  const r=await root();await mkdir(join(r,'local'));await mkdir(join(r,'goutil'));
  await writeFile(join(r,'main.py'),`from local.util import function\nimport os\nport=os.getenv('PORT', 'SYNTHETIC_DEFAULT')\nother=os.environ['HOME']\n# os.getenv('SYNTHETIC_COMMENT')\ntext='''\nos.getenv('SYNTHETIC_STRING')\n'''\n`);

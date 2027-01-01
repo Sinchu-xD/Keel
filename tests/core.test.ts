@@ -398,3 +398,27 @@ test('unknown or malformed explicit managers produce no Node plan or raw value; 
   assert.deepEqual(run.commands.install.argv,expected);assert.equal(init.warnings,undefined);
  }
 });
+
+test('resume and context show accepted notes up to 4000 chars and still omit longer or secret-like text',async()=>{
+ const root=await nodeFixture();await core(root,'init');
+ const longNote='handoff detail '.repeat(170).trim();
+ assert.ok(longNote.length>2000 && longNote.length<=4000);
+ await memoryCommand(root,['handoff','next-agent',longNote]);
+ await memoryCommand(root,['memory','log',longNote]);
+ const resume=await core(root,'resume');
+ const context=await core(root,'context');
+ assert.equal(resume.recent_memory.handoffs[0].note,longNote);
+ assert.equal(resume.recent_memory.notes[0].note,longNote);
+ assert.equal(context.recent_memory.handoffs[0].note,longNote);
+ const state=await readData(root,'.keel/state.yaml') as R;
+ state.summary='x'.repeat(4001);
+ await writeData(root,'.keel/state.yaml',state,{overwrite:true});
+ assert.equal((await core(root,'resume')).state.summary,'[omitted: long text]');
+ const secretLike=`${'pass'+'word'}=${'syn'+'thetic'}`;
+ state.summary=`${'a'.repeat(1200)} ${secretLike}`;
+ await writeData(root,'.keel/state.yaml',state,{overwrite:true});
+ assert.equal((await core(root,'resume')).state.summary,'[omitted: potentially sensitive text]');
+ state.summary=secretLike;
+ await writeData(root,'.keel/state.yaml',state,{overwrite:true});
+ assert.equal((await core(root,'context')).state.summary,'[omitted: potentially sensitive text]');
+});

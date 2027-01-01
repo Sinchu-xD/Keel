@@ -2,7 +2,7 @@ import { checkToolNames } from './doctor.ts';
 import { createHash } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import { readData, writeData, readText, writeText, safePath, listFiles } from "./safeio.ts";
-import { memorySnapshot } from "./memory.ts";
+import { memorySnapshot, MAX_TEXT } from "./memory.ts";
 import { observeLocalMetadata } from "./observations.ts";
 import { pyprojectRequirements } from "./pyproject.ts";
 
@@ -479,9 +479,9 @@ async function update(root:string):Promise<Obj>{
 }
 
 function maskText(value:string):string{
-  if(value.length>1000)return "[omitted: long text]";
   // Omit suspicious credential assignments/URLs/markers; not a secret scanner or guarantee.
   if (isSecretLike(value)) return "[omitted: potentially sensitive text]";
+  if(value.length>MAX_TEXT)return "[omitted: long text]";
   return value.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g,"");
 }
 function sanitize(value:unknown,depth=0):unknown{
